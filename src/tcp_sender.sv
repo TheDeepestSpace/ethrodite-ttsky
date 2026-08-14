@@ -154,11 +154,10 @@ module tcp_sender #(
       // Stream out header bytes directly
       // ----------------------------------------------------
       ST_SEND_HDR: begin
-        if (m_axis_tready) begin
-          logic [15:0] ipv4_word;
-          m_axis_tvalid = 1;
+        logic [15:0] ipv4_word;
+        m_axis_tvalid = 1;
 
-          case (byte_cnt_r)
+        case (byte_cnt_r)
             0: ipv4_word = {8'h45, 8'h00};  // Version/IHL + DSCP/ECN
             1:
             ipv4_word = {
@@ -174,10 +173,9 @@ module tcp_sender #(
             8: ipv4_word = pkt_r_dst_ip[31:16];  // Dst IP upper half
             9: ipv4_word = pkt_r_dst_ip[15:0];  // Dst IP lower half
             default: ipv4_word = 16'h0000;
-          endcase
-          ipv4_sum32_n = ipv4_sum32_n + {16'b0, ipv4_word};
+        endcase
 
-          case (byte_cnt_r)
+        case (byte_cnt_r)
             // --- Ethernet header ---
             0:  m_axis_tdata = pkt_r_dst_mac[47:40];
             1:  m_axis_tdata = pkt_r_dst_mac[39:32];
@@ -240,8 +238,10 @@ module tcp_sender #(
             52: m_axis_tdata = 8'h00;
             53: m_axis_tdata = 8'h00;
             default: m_axis_tdata = 8'h00;
-          endcase
+        endcase
 
+        if (m_axis_tready) begin
+          ipv4_sum32_n = ipv4_sum32_n + {16'b0, ipv4_word};
           crc32_n = crc(crc32_n, m_axis_tdata);
           if (byte_cnt_r == 16'(HEADER_BYTES - 1)) begin
             byte_cnt_n = 0;
@@ -262,9 +262,9 @@ module tcp_sender #(
       // Stream payload directly from s_axis
       // ----------------------------------------------------
       ST_SEND_PAYLOAD: begin
+        m_axis_tvalid = s_axis_tvalid;
+        m_axis_tdata = s_axis_tdata;
         if (s_axis_tvalid && m_axis_tready) begin
-          m_axis_tvalid = 1;
-          m_axis_tdata = s_axis_tdata;
           crc32_n = crc(crc32_n, s_axis_tdata);
           if (s_axis_tlast || byte_cnt_r == pkt_r_payload_len - 1) begin
             state_n = ST_SEND_CRC;
@@ -278,10 +278,10 @@ module tcp_sender #(
       // Transmit CRC32
       // ----------------------------------------------------
       ST_SEND_CRC: begin
+        m_axis_tvalid = 1;
+        m_axis_tdata  = crc32_r[8*byte_cnt_r[1:0]+:8];
+        m_axis_tlast  = (byte_cnt_r[1:0] == 2'd3);
         if (m_axis_tready) begin
-          m_axis_tvalid = 1;
-          m_axis_tdata  = crc32_r[8*byte_cnt_r[1:0]+:8];
-          m_axis_tlast  = (byte_cnt_r[1:0] == 2'd3);
           if (byte_cnt_r[1:0] == 2'd3) begin
             state_n = ST_IDLE;
             byte_cnt_n = 0;
